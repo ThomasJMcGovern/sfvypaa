@@ -1,6 +1,30 @@
-# VALLEYPAA
+# ValleyPAA
 
-Premium site and admin portal for Valley Young People in Alcoholics Anonymous.
+[Visit ValleyPAA](https://valleypaa.org/) · [Read the project story](https://teejmcgovern.com/work/valleypaa)
+
+I designed and built a community website for young people in AA in the San Fernando Valley. Visitors can find meetings, browse events and read the newsletter. Volunteers can publish an update without waiting for a developer.
+
+![ValleyPAA homepage with links to find a meeting and see upcoming events](https://teejmcgovern.com/studio/media/grid-valleypaa.webp)
+
+## What happens if you open an event link a day late?
+
+Someone shares a link in a group chat on Friday. You tap it on Sunday. The event has ended, but the link still has a job to do.
+
+The page keeps the details, drops the RSVP button and points you to upcoming events. The calendar uses Pacific time, so a late evening in Los Angeles still counts as today.
+
+- [How the calendar checks the date](https://github.com/ThomasJMcGovern/sfvypaa/blob/main/apps/web/src/lib/event-datetime.ts#L108-L119)
+- [How the event page handles an old link](https://github.com/ThomasJMcGovern/sfvypaa/blob/main/apps/web/src/app/upcoming-events/%5Bslug%5D/page.tsx#L98-L184)
+
+## Where the code lives
+
+| Directory | Purpose |
+| --- | --- |
+| [apps/web](./apps/web) | Public site, calendar and event pages |
+| [apps/admin](./apps/admin) | Publishing tools for volunteers |
+| [packages/content](./packages/content) | Shared content definitions |
+
+<details>
+<summary>Development setup and maintainer notes</summary>
 
 ## Stack
 
@@ -25,26 +49,11 @@ Rules of the brand: headlines are ALL CAPS; meeting/event times, dates, and addr
 stay sentence-cased, high contrast, and often mono — never sacrifice legibility for
 style. Both apps share the treatment; the admin keeps data calm and mono.
 
-## Admin access & audit
+## Volunteer access and change history
 
-The admin console is gated by **per-person Google sign-in** (Firebase Auth), not a
-shared password. Sign-in flow: Google → verify the account against the `admins`
-allowlist in Firestore → mint a session cookie. Two roles: `admin` (full content
-CRUD/publish) and `owner` (that, plus managing the allowlist on the **Team** page).
-Removing someone revokes their session immediately.
+Each volunteer signs in with an individual Google account. Admins can edit and publish content. Owners can also manage access. The audit log tracks changes made through the editor or command line.
 
-Every content and team change is recorded in the `audit_log` Firestore collection and
-mirrored to an append-only external sink (`SFVYPAA_AUDIT_WEBHOOK_URL`, a Slack/Discord
-incoming webhook) plus a structured `[audit]` runtime-log line. The **Audit** page shows
-the latest 100. CLI/Claude-Code writes are tagged with provenance
-(`cli:<os-user>@<host>` + git email) so scripted changes are traceable and visibly
-distinct from admin-UI changes.
-
-> **Service-account key is the master key.** Whoever holds `FIREBASE_PRIVATE_KEY` can
-> write prod directly via the CLI, bypassing the admin gate. Keep it only in Vercel and
-> on trusted machines; never commit it. **Rotate it** in the Firebase console
-> (Project settings → Service accounts → generate new key) if it has been exposed, then
-> update the Vercel env for both projects and delete the old key.
+Keep service credentials private. Use the emulator for local work and rotate any exposed credentials.
 
 ## Run Locally
 
@@ -59,7 +68,7 @@ For the admin portal (needs the Firebase Auth emulator + an owner seeded):
 
 ```bash
 bun run emulators                                  # includes the Auth emulator
-bun run content add-owner --email you@gmail.com --env dev
+bun run content add-owner --email volunteer@example.org --env dev
 bun run dev:admin:emu                              # admin against the emulators
 ```
 
@@ -85,7 +94,7 @@ There are two content environments:
   `127.0.0.1:9199`, UI at `http://localhost:4040`). It uses the offline `demo-valleypaa`
   project, needs no credentials, and cannot touch the cloud. Data persists between runs
   in `.firebase/emulator-data/`.
-- **prod** — the live `sfvypaa-5a987` Firebase project via service-account env vars.
+- **prod** — the live Firebase project via service-account env vars.
 
 The emulator suite (Firestore 8085, Storage 9199, Auth 9100, UI 4040) runs on the
 offline `demo-valleypaa` project and cannot touch the cloud.
@@ -118,16 +127,12 @@ bun run content create-social-post --env dev \
   --date 2026-06-08 --image "https://images.unsplash.com/photo-..." --publish
   # --image is required to publish; --instagram defaults to the @valleypaa profile
 
-bun run content add-owner --email you@gmail.com --env dev    # seed/restore an owner
+bun run content add-owner --email volunteer@example.org --env dev    # seed/restore an owner
 bun run content list-admins --env dev
-bun run content remove-admin --email old@gmail.com --env dev
+bun run content remove-admin --email volunteer@example.org --env dev
 ```
 
-`--env prod` reads credentials from `apps/admin/.env.local`; **writes additionally
-require `--force`**, and `seed`/`clear-events` are blocked in prod entirely. The first
-production owner is bootstrapped with
-`bun run content add-owner --email you@gmail.com --env prod --force` — this is also the
-lockout escape hatch. Every CLI write is tagged with CLI provenance and audited.
+Production writes require authorization and an explicit confirmation flag. Use the development emulator for sample content. The CLI records who made each change.
 
 ## Firebase
 
@@ -187,7 +192,7 @@ Public site (no password gate — publicly accessible):
 
 Admin portal:
 
-- `/access` password gate
+- `/access` sign-in
 - `/` dashboard
 - `/events` event publisher
 - `/newsletters` newsletter publisher
@@ -196,13 +201,15 @@ Admin portal:
 
 The public Vercel project is `valleypaa`. The root `vercel.json` builds `apps/web`.
 
-The admin Vercel project is `valleypaa-admin`. Deploy it from the repo root with the admin config:
+The admin Vercel project is `valleypaa-admin`. Set `VERCEL_SCOPE` to your authorized team slug before running these commands from the repository root.
 
 ```bash
-vercel link --yes --project valleypaa-admin --scope tj-mcgoverns-projects
-vercel pull --yes --environment=production --scope tj-mcgoverns-projects
-vercel build --prod --scope tj-mcgoverns-projects --local-config vercel.admin.json
-vercel deploy --prebuilt --prod --scope tj-mcgoverns-projects --local-config vercel.admin.json
+vercel link --yes --project valleypaa-admin --scope "$VERCEL_SCOPE"
+vercel pull --yes --environment=production --scope "$VERCEL_SCOPE"
+vercel build --prod --scope "$VERCEL_SCOPE" --local-config vercel.admin.json
+vercel deploy --prebuilt --prod --scope "$VERCEL_SCOPE" --local-config vercel.admin.json
 ```
 
 `admin.valleypaa.org` should point to Vercel with an `A` record for host `admin` and value `76.76.21.21`.
+
+</details>
